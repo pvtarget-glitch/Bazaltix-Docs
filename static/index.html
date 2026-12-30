@@ -33,12 +33,33 @@
           <label>Исполнитель<select id="company"></select></label>
           <label>Заказчик<select id="client"></select></label>
         </div>
+        <div id="crmLink" hidden>
+          <p>Заказ из CRM · <span id="crmId"></span></p>
+          <button id="linkedImport">Заполнить выбранный шаблон</button>
+        </div>
         <details id="sourcePanel">
           <summary>Импорт из CRM и Forms</summary>
           <p>Доступ на 15 минут. Пароль не сохраняется. Проверьте адрес перед входом. Импорт нового ответа или заказа заменит поля документа, кроме данных исполнителя.</p>
           <div class="row"><button id="fromForms">Bazaltix Forms</button><button id="fromCRM">Bazaltix CRM</button></div>
           <div id="importer"></div>
           <div id="linked" hidden><p>Ответ связан с заказом CRM</p><button id="loadOrder">Заполнить из заказа</button></div>
+        </details>
+      </article>
+      <article class="bz-card">
+        <details id="art">
+          <summary>Логотип, подпись и печать</summary>
+          <p>PNG или JPEG до 768 КиБ и 8 Мп. Логотип появится в начале, подпись и печать в конце. Изображения попадут в каждый файл этого выпуска. Это не электронная подпись.</p>
+          <div id="pictures"></div>
+          <button type="button" id="clearArt">Снять оформление</button>
+        </details>
+        <details id="batchBox">
+          <summary>Пакетный выпуск из Excel</summary>
+          <p>Заполните до 50 строк по образцу. Для телефона и кодов используйте текстовые ячейки. Значения из Excel заменяют ручной ввод.</p>
+          <button id="sample">Скачать образец XLSX</button>
+          <label>Таблица с данными<input type="file" id="sheet" accept=".xlsx"></label>
+          <button id="checkSheet">Проверить таблицу</button>
+          <div id="batchReview"></div>
+          <button class="primary wide" id="issueBatch" hidden></button>
         </details>
       </article>
       <form class="bz-card" id="issue">

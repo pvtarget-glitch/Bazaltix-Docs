@@ -54,3 +54,8 @@ mark{background:#ffefd7;color:#854000;border-radius:4px;padding:1px 5px}
 #importer,#linked{margin-top:12px}
 @media(max-width:980px){header{gap:12px}nav{order:3;flex-basis:100%}}
 @media(max-width:750px){.grid,.pair{grid-template-columns:1fr;gap:5px}.preview{position:static;padding:13px}.paper{min-height:400px}.bz-card{padding:16px}nav button{padding:9px 7px;font-size:13px}main{padding-top:18px}.entry>.row{width:100%}}
+#pictures img[src]{max-width:140px;max-height:70px;background:white;margin-top:8px}
+#batchBox{border-top:1px solid var(--bz-line);padding-top:15px;margin-top:15px}
+#batchReview{max-height:320px;overflow:auto}
+#crmLink{padding:10px 14px;background:var(--bz-tint);border-radius:8px;margin-bottom:12px}
+input[type=checkbox]{width:auto;margin:0;accent-color:var(--bz-accent)}

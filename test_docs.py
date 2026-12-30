@@ -75,3 +75,59 @@ class Docs(unittest.TestCase):
     def test_invalid_upload(self):
         self.assertEqual(self.post("templates",title="Акт",prefix="A",upload="AAAA").status_code,422)
         self.assertEqual(self.post("templates",title="Акт",prefix="A",body="{{bad key}}").status_code,422)
+
+    def sheet(self, rows):
+        from openpyxl import load_workbook
+        raw = self.client.get("/api/v1/sample?template=1&rev=1").raise_for_status().content
+        book = load_workbook(io.BytesIO(raw))
+        for row in rows:
+            book.active.append(row)
+        buf = io.BytesIO()
+        book.save(buf)
+        return dict(template=1,rev=1,upload=base64.b64encode(buf.getvalue()).decode(),request=str(uuid4()))
+
+    def test_batch(self):
+        from zipfile import ZipFile
+        from PIL import Image
+        payload = self.sheet([["Сервис","Иван","001","Ремонт",0],["Сервис","Анна","002","Тест",15]])
+        buf = io.BytesIO()
+        Image.new("RGB",(100,35),"orange").save(buf,"PNG")
+        payload["images"] = {k:base64.b64encode(buf.getvalue()).decode() for k in ("logo","signature","stamp")}
+        preview = self.post("batch",**payload).raise_for_status().json()
+        self.assertEqual(preview["first"]["client.phone"],"001")
+        self.assertEqual(self.client.get("/api/v1/documents").json()["count"],0)
+        for _ in range(2):
+            data = self.post("batch",**payload,confirm=True).raise_for_status().content
+            with ZipFile(io.BytesIO(data)) as archive:
+                self.assertEqual(len(archive.namelist()),4)
+                doc = Document(io.BytesIO(archive.read(archive.namelist()[1])))
+                self.assertEqual(len(doc.inline_shapes),3)
+        self.assertEqual(self.client.get("/api/v1/documents").json()["count"],2)
+
+        shorter = self.sheet([["Сервис","Иван","001","Ремонт",0]])
+        payload["upload"] = shorter["upload"]
+        self.assertEqual(self.post("batch",**payload,confirm=True).status_code,409)
+
+    def test_rollback(self):
+        for value in [None,"=1+2","   ","x"*4001]:
+            payload = self.sheet([["a","b","c","d",0],["a","b","c","d",value]])
+            self.assertEqual(self.post("batch",**payload,confirm=True).status_code,422)
+        payload = self.sheet([["a","b","c","d",0],["a","b","c","d",1]])
+        original = main.render.pdf
+        def fail_second(text,number,*args):
+            if number.endswith("2"):
+                raise main.HTTPException(422)
+            return original(text,number,*args)
+        with patch.object(main.render,"pdf",side_effect=fail_second):
+            self.assertEqual(self.post("batch",**payload,confirm=True).status_code,422)
+        self.assertEqual(self.client.get("/api/v1/documents").json()["count"],0)
+        self.post("batch",**payload,confirm=True).raise_for_status()
+        self.assertTrue(self.client.get("/api/v1/documents").json()["items"][1]["number"].endswith("00001"))
+
+    def test_mapping(self):
+        form = str(uuid4())
+        fields = {"form.n":"client.name","form.p":""}
+        self.post("mapping",template=1,rev=1,form=form,fields=fields).raise_for_status()
+        self.assertEqual(self.client.get("/api/v1/mapping?template=1&form="+form).json(),fields)
+        self.assertEqual(self.client.get("/api/v1/mapping?template=2&form="+form).json(),{})
+        self.assertEqual(self.client.get("/api/v1/convert/1").status_code,404)

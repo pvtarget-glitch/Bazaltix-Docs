@@ -20,10 +20,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
 
+from io import BytesIO
+from zipfile import ZipFile
+from uuid import uuid5
+import httpx
+import sheets
 import connectors
 import render
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+CONVERTER = os.getenv("CONVERTER_URL", "")
 ROOT = Path(__file__).parent
 DB = ROOT / "data/docs.sqlite"
 PASSWORD = os.getenv("ADMIN_PASSWORD", "")
@@ -64,6 +70,9 @@ def initialize():
         CREATE TABLE IF NOT EXISTS archive(
           id INTEGER PRIMARY KEY, request TEXT UNIQUE, payload TEXT NOT NULL, number TEXT UNIQUE, title TEXT,
           customer TEXT, created TEXT, pdf BLOB NOT NULL, docx BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS batches(request TEXT PRIMARY KEY, digest TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS mappings(
+          template INTEGER, form TEXT, fields TEXT, PRIMARY KEY(template,form));
         CREATE TABLE IF NOT EXISTS contacts(
           id INTEGER PRIMARY KEY, category TEXT, name TEXT, phone TEXT, details TEXT);
         """)
@@ -99,7 +108,7 @@ app.mount("/static", StaticFiles(directory=ROOT/"static"), name="static")
 async def protect(req: Request, call_next):
     if req.method == "POST":
         size = req.headers.get("content-length", "")
-        if not size.isdecimal() or len(size)>8 or int(size)>4500000 or "transfer-encoding" in req.headers:
+        if not size.isdecimal() or len(size)>8 or int(size)>6200000 or "transfer-encoding" in req.headers:
             return Response(status_code=413)
         if req.url.path.rstrip("/") == "/api/login":
             now = time.monotonic()
@@ -177,7 +186,7 @@ def list_templates(session=Depends(admin)):
         for row in db.execute("SELECT id,title,prefix,body,rev,original IS NOT NULL AS word FROM templates ORDER BY id"):
             templates.append({**dict(row), "keys": render.variables(row["body"])})
         contacts = list(map(dict, db.execute("SELECT * FROM contacts ORDER BY name")))
-    return {"templates":templates,"contacts":contacts,"sources":connectors.SOURCES,"version":VERSION}
+    return {"templates":templates,"contacts":contacts,"converter":bool(CONVERTER),"sources":connectors.SOURCES,"version":VERSION}
 
 
 class Template(BaseModel):
@@ -247,7 +256,18 @@ def contact(body: Contact, session=Depends(admin)):
         return {"id":db.execute("INSERT INTO contacts(category,name,phone,details) VALUES(?,?,?,?)",values).lastrowid}
 
 
-class Issue(BaseModel):
+class Artwork(BaseModel):
+    images: dict[Literal["logo","signature","stamp"],str] = Field(default_factory=dict)
+
+
+def pictures(body):
+    try:
+        return render.artwork(body.images)
+    except Exception:
+        raise HTTPException(422,"Нужны PNG или JPEG до 768 КиБ и 8 Мп") from None
+
+
+class Issue(Artwork):
     template: int
     rev: int
     request: UUID
@@ -261,36 +281,44 @@ def summary(row):
 @app.post("/api/v1/documents")
 def issue(body: Issue, session=Depends(admin)):
     with database(True) as db:
-        payload = json.dumps(body.model_dump(mode="json"), sort_keys=True)
-        digest = hashlib.sha256(payload.encode()).hexdigest()
-        previous = db.execute("SELECT id,payload,number,title,customer,created FROM archive WHERE request=?",
-                              (str(body.request),)).fetchone()
-        if previous:
-            if previous["payload"] != digest:
-                raise HTTPException(409,"Этот запрос уже использован для другого документа")
-            return summary(previous)
-        template = db.execute("SELECT * FROM templates WHERE id=? AND rev=?",(body.template,body.rev)).fetchone()
-        if not template:
-            raise HTTPException(409,"Шаблон изменился. Обновите страницу.")
-        keys = set(render.variables(template["body"]))-set(render.AUTO)
-        if set(body.values)!=keys or any(len(v)>4000 for v in body.values.values()):
-            raise HTTPException(422,"Заполните все переменные. Максимум 4000 символов в поле.")
-        now = datetime.now().astimezone()
-        seq = db.execute("SELECT coalesce(max(id),0)+1 FROM archive").fetchone()[0]
-        number = f"{template['prefix']}-{now.year}-{seq:05d}"
-        date = now.strftime("%d.%m.%Y")
-        values = {k:clean(v) for k,v in body.values.items()}
-        values.update({"doc.number":number,"doc.date":date})
-        filled = render.TOKEN.sub(lambda m:values[m[1]],template["body"])
-        if len(filled)>60000 or filled.count("\n")>1000:
-            raise HTTPException(422,"Слишком длинный документ")
-        pdf = render.pdf(filled,number,date)
-        docx = render.word(template["original"],filled,values)
-        db.execute("INSERT INTO archive VALUES(?,?,?,?,?,?,?,?,?)",
-                   (seq,str(body.request),digest,number,template["title"],values.get("client.name",""),
-                    now.isoformat(),pdf,docx))
-        return summary(db.execute("SELECT * FROM archive WHERE id=?",(seq,)).fetchone())
+        return publish(db,body,pictures(body))
 
+
+def publish(db,body,images):
+    payload = json.dumps(body.model_dump(mode="json",exclude_defaults=True), sort_keys=True)
+    digest = hashlib.sha256(payload.encode()).hexdigest()
+    previous = db.execute("SELECT id,payload,number,title,customer,created FROM archive WHERE request=?",
+                          (str(body.request),)).fetchone()
+    if previous:
+        if previous["payload"] != digest:
+            raise HTTPException(409,"Этот запрос уже использован для другого документа")
+        return summary(previous)
+    template = db.execute("SELECT * FROM templates WHERE id=? AND rev=?",(body.template,body.rev)).fetchone()
+    if not template:
+        raise HTTPException(409,"Шаблон изменился. Обновите страницу.")
+    keys = set(render.variables(template["body"]))-set(render.AUTO)
+    if set(body.values)!=keys or any(len(v)>4000 for v in body.values.values()):
+        raise HTTPException(422,"Заполните все переменные. Максимум 4000 символов в поле.")
+    now = datetime.now().astimezone()
+    seq = db.execute("SELECT coalesce(max(id),0)+1 FROM archive").fetchone()[0]
+    number = f"{template['prefix']}-{now.year}-{seq:05d}"
+    date = now.strftime("%d.%m.%Y")
+    values = {k:clean(v) for k,v in body.values.items()}
+    values.update({"doc.number":number,"doc.date":date})
+    filled = render.TOKEN.sub(lambda m:values[m[1]],template["body"])
+    if len(filled)>60000 or filled.count("\n")>1000:
+        raise HTTPException(422,"Слишком длинный документ")
+    pdf = render.pdf(filled,number,date,images)
+    docx = render.word(template["original"],filled,values)
+    if images:
+        try:
+            docx = render.decorate(docx,images)
+        except Exception:
+            raise HTTPException(422,"Этот DOCX несовместим с оформлением") from None
+    db.execute("INSERT INTO archive VALUES(?,?,?,?,?,?,?,?,?)",
+               (seq,str(body.request),digest,number,template["title"],values.get("client.name",""),
+                now.isoformat(),pdf,docx))
+    return summary(db.execute("SELECT * FROM archive WHERE id=?",(seq,)).fetchone())
 
 @app.get("/api/v1/documents")
 def archive(q:str="",offset:int=0,session=Depends(admin)):
@@ -319,3 +347,107 @@ async def connect(body:connectors.Credentials, session=Depends(admin)):
 @app.get("/api/source/{source}")
 async def source_data(source:Literal["crm","forms"],item:UUID|None=None,offset:int=0,session=Depends(admin)):
     return await connectors.read(session,source,str(item) if item else None,max(offset,0))
+
+
+def keys_for(db, template, rev):
+    row = db.execute("SELECT body FROM templates WHERE id=? AND rev=?", (template,rev)).fetchone()
+    if not row:
+        raise HTTPException(409,"Обновите шаблон")
+    return [k for k in render.variables(row["body"]) if k not in render.AUTO]
+
+
+@app.get("/api/v1/sample")
+def sample(template:int, rev:int, session=Depends(admin)):
+    with database() as db:
+        keys = keys_for(db,template,rev)
+    if not keys:
+        raise HTTPException(422,"Добавьте переменные в шаблон")
+    return Response(sheets.sample(keys),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+class Batch(Artwork):
+    template: int
+    rev: int
+    upload: str = Field(max_length=2800000)
+    request: UUID
+    confirm: bool = False
+
+
+@app.post("/api/v1/batch")
+def batch(body:Batch, session=Depends(admin)):
+    with database() as db:
+        keys = keys_for(db,body.template,body.rev)
+    try:
+        rows = sheets.read(base64.b64decode(body.upload,validate=True),keys)
+    except sheets.InvalidSheet as exc:
+        raise HTTPException(422,str(exc))
+    except Exception:
+        raise HTTPException(422,"Не удалось прочитать XLSX") from None
+    images = pictures(body)
+    if not body.confirm:
+        return {"count":len(rows),"first":rows[0],"last":rows[-1]}
+    buf = BytesIO()
+    with database(True) as db, ZipFile(buf,"w") as archive:
+        digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+        previous = db.execute("SELECT digest FROM batches WHERE request=?", (str(body.request),)).fetchone()
+        if previous and previous["digest"] != digest:
+            raise HTTPException(409,"Эта пачка уже выпущена с другими параметрами")
+        if not previous:
+            db.execute("INSERT INTO batches VALUES(?,?)",(str(body.request),digest))
+        for index, values in enumerate(rows):
+            item = Issue(template=body.template,rev=body.rev,values=values,
+                         images=body.images,request=uuid5(body.request,str(index)))
+            doc = publish(db,item,images)
+            result = db.execute("SELECT pdf,docx FROM archive WHERE id=?", (doc["id"],)).fetchone()
+            for fmt in ("pdf","docx"):
+                archive.writestr(doc["number"]+"."+fmt,result[fmt])
+            if buf.tell()>64*1024**2:
+                raise HTTPException(422,"Архив превышает 64 МиБ. Разделите таблицу.")
+    return Response(buf.getvalue(),media_type="application/zip")
+
+
+class Mapping(BaseModel):
+    template: int
+    rev: int
+    form: UUID
+    fields: dict[str,str] = Field(max_length=40)
+
+
+@app.get("/api/v1/mapping")
+def mapping(template:int,form:UUID,session=Depends(admin)):
+    with database() as db:
+        row = db.execute("SELECT fields FROM mappings WHERE template=? AND form=?",
+                         (template,form.hex)).fetchone()
+        return json.loads(row["fields"]) if row else {}
+
+
+@app.post("/api/v1/mapping")
+def save_mapping(body:Mapping,session=Depends(admin)):
+    with database(True) as db:
+        keys = keys_for(db,body.template,body.rev)
+        targets = [v for v in body.fields.values() if v]
+        if len(set(targets))!=len(targets) or not set(targets)<=set(keys) or any(
+                not k.startswith("form.") or len(k)>150 for k in body.fields):
+            raise HTTPException(422,"Выберите разные поля шаблона")
+        db.execute("INSERT OR REPLACE INTO mappings VALUES(?,?,?)",
+                   (body.template,body.form.hex,json.dumps(body.fields)))
+    return {"ok":True}
+
+
+@app.get("/api/v1/convert/{id}")
+async def convert(id:int,session=Depends(admin)):
+    if not CONVERTER:
+        raise HTTPException(404)
+    with database() as db:
+        row = db.execute("SELECT docx FROM archive WHERE id=?",(id,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    try:
+        async with httpx.AsyncClient(timeout=65,trust_env=False) as client:
+            response = await client.post(CONVERTER+"/convert",content=row["docx"])
+            response.raise_for_status()
+            if response.content.startswith(b"%PDF"):
+                return Response(response.content,media_type="application/pdf")
+    except httpx.HTTPError:
+        pass
+    raise HTTPException(502,"Конвертер недоступен. Скачайте DOCX или стандартный PDF.")

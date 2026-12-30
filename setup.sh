@@ -10,4 +10,5 @@ fi
 set -- -f compose.yaml
 if grep -q '^CRM_NETWORK=.' .env; then set -- "$@" -f compose.crm.yaml; fi
 if grep -q '^FORMS_NETWORK=.' .env; then set -- "$@" -f compose.forms.yaml; fi
+if grep -q "^OFFICE=true$" .env; then set -- "$@" -f compose.office.yaml; fi
 docker compose "$@" up -d --build

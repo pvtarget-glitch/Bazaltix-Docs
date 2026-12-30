@@ -104,7 +104,7 @@ def word(raw, filled, values):
     return out.getvalue()
 
 
-def pdf(filled, number, date):
+def pdf(filled, number, date, images=None):
     result = BytesIO()
     doc = SimpleDocTemplate(result, pagesize=A4, topMargin=88, bottomMargin=70,
                             leftMargin=52, rightMargin=52, title=number, author="Bazaltix Docs")
@@ -123,5 +123,52 @@ def pdf(filled, number, date):
     body = ParagraphStyle("body", fontName="Book", fontSize=11, leading=17, spaceAfter=5)
     flow = [Paragraph(escape(line), heading if not i else body) if line.strip() else Spacer(1, 10)
             for i, line in enumerate(filled.splitlines())]
+    from reportlab.platypus import Image
+    for key, data in (images or {}).items():
+        pic = Image(BytesIO(data),width=116,height=64,kind="proportional",hAlign="LEFT")
+        if key=="logo":
+            flow[:0] = [pic, Spacer(1,12)]
+        else:
+            flow.extend([Spacer(1,10),pic])
     doc.build(flow, onFirstPage=frame, onLaterPages=frame)
     return result.getvalue()
+
+
+def artwork(encoded):
+    """Normalize user images before inserting them into either format."""
+    import base64
+    from PIL import Image, ImageOps
+
+    result = {}
+    for key, value in encoded.items():
+        raw = base64.b64decode(value, validate=True)
+        if len(raw)>768*1024:
+            raise ValueError()
+        with Image.open(BytesIO(raw), formats=["PNG","JPEG"]) as image:
+            if image.width*image.height>8000000:
+                raise ValueError()
+            image = ImageOps.exif_transpose(image).convert("RGBA")
+            image.thumbnail((600,300))
+            buf = BytesIO()
+            image.save(buf,format="PNG")
+            result[key] = buf.getvalue()
+    return result
+
+
+def decorate(raw, images):
+    from docx.shared import Mm
+    doc = Document(BytesIO(raw))
+    for key, data in images.items():
+        p = doc.add_paragraph()
+        if key == "logo":
+            body = doc._element.body
+            body.insert(0,p._p)
+        else:
+            p.add_run("Подпись   " if key=="signature" else "Печать   ")
+        shape = p.add_run().add_picture(BytesIO(data),width=Mm(40))
+        if shape.height>Mm(23):
+            shape.width = int(shape.width*Mm(23)/shape.height)
+            shape.height = Mm(23)
+    buf = BytesIO()
+    doc.save(buf)
+    return buf.getvalue()

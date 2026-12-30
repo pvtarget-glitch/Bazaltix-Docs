@@ -72,6 +72,7 @@ async function load(id){
   tab('make')
 }
 function choose(){
+  clearArtwork()
   generation++;sourceForm=''
   template=state.templates.find(t=>t.id===Number($('template').value))
   $('fields').replaceChildren();inputs.clear()
@@ -186,18 +187,21 @@ $('issue').onsubmit=async e=>{
   $('create').disabled=true
   try{
     const values=Object.fromEntries([...inputs].map(([k,input])=>[k,input.value]))
-    const payload={template:template.id,rev:template.rev,values}
+    const payload={template:template.id,rev:template.rev,values,images:await artwork()}
     const signature=JSON.stringify(payload)
     if(pending?.signature!==signature)pending={signature,id:uuid()}
     const row=await api('v1/documents',{...payload,request:pending.id})
-    pending=null;$('q').value='';tab('archive')
+    pending=null;clearArtwork();$('q').value='';tab('archive')
     notice('Документ '+row.number+' сохранён')
   }finally{$('create').disabled=false}
 }
 async function download(row,fmt){
   const blob=await api('v1/documents/'+row.id+'/'+fmt,null,true)
+  saveFile(blob,row.number+'.'+fmt)
+}
+function saveFile(blob,name){
   const a=make('a')
-  a.href=URL.createObjectURL(blob);a.download=row.number+'.'+fmt;a.click()
+  a.href=URL.createObjectURL(blob);a.download=name;a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 async function archive(n){
@@ -205,7 +209,12 @@ async function archive(n){
   offset=n;$('count').textContent=result.count;$('records').replaceChildren()
   for(const row of result.items){
     $('records').append(entry(row.number+' · '+row.title,[row.customer,new Date(row.created).toLocaleString('ru')].filter(Boolean).join(' · '),
-      ['pdf','docx'].map(ext=>button('↓ '+ext.toUpperCase(),()=>download(row,ext)))))
+      [...['pdf','docx'].map(ext=>button('↓ '+ext.toUpperCase(),()=>download(row,ext))),
+       ...(state.converter?[button('↓ PDF · LibreOffice',async e=>{
+         const b=e.currentTarget;b.disabled=true
+         try{saveFile(await api('v1/convert/'+row.id,null,true),row.number+'-office.pdf')}
+         finally{b.disabled=false}
+       })]:[])]))
   }
   if(!result.items.length)$('records').append(make('p','Документы не найдены'))
   $('prev').hidden=n===0;$('next').hidden=n+30>=result.count
@@ -265,7 +274,8 @@ async function loadOrder(id,related=false){
 async function responses(box,n){
   linked='';$('linked').hidden=true
   const id=sourceForm
-  const list=await api('source/forms?item='+id+'&offset='+n)
+  const [list,saved]=await Promise.all([api('source/forms?item='+id+'&offset='+n),
+    api('v1/mapping?template='+template.id+'&form='+encodeURIComponent(id))])
   if(sourceForm!==id||!box.isConnected)return
   sourceOffset=n;box.replaceChildren()
   const pick=make('select'),mapping=make('div')
@@ -284,12 +294,24 @@ async function responses(box,n){
       const select=make('select')
       options(select,[...inputs.keys()].map(k=>({id:k,name:labels[k]||k})),'Пропустить')
       const target=/телефон|phone/i.test(f.label)?'client.phone':/имя|фио|name/i.test(f.label)?'client.name':f.key
-      if(inputs.has(target))select.value=target
+      if(Object.hasOwn(saved,f.key))select.value=inputs.has(saved[f.key])?saved[f.key]:''
+      else if(inputs.has(target))select.value=target
       label.append(select);mapping.append(label);selects.push([select,f])
     }
-    mapping.append(button('Подставить ответы',()=>{
+    const remember=make('input');remember.type='checkbox'
+    const choice=make('label','Запомнить для этой формы и шаблона')
+    choice.className='row';choice.prepend(remember)
+    mapping.append(choice,button('Подставить ответы',async()=>{
+      const snapshot=++generation
       const values=Object.fromEntries(selects.filter(([el])=>el.value).map(([el,f])=>[el.value,f.value]))
       if(!Object.keys(values).length)return notice('Выберите поля для импорта')
+      if(Object.keys(values).length!==selects.filter(([el])=>el.value).length)return notice('Выберите разные поля шаблона')
+      if(remember.checked){
+        const fields=Object.fromEntries(selects.map(([el,f])=>[f.key,el.value]))
+        await api('v1/mapping',{form:id,template:template.id,rev:template.rev,fields:{...saved,...fields}})
+        Object.assign(saved,fields)
+      }
+      if(snapshot!==generation||!choice.isConnected)return
       resetCustomer(true)
       const count=fill(values)
       linked=row.order;$('linked').hidden=!linked
@@ -300,5 +322,84 @@ async function responses(box,n){
 $('loadOrder').onclick=()=>connect('crm',linked)
 $('fromCRM').onclick=()=>connect('crm')
 $('fromForms').onclick=()=>connect('forms')
+const originOrder=location.hash.match(/^#order=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i)?.[1]
+if(originOrder){
+  $('crmLink').hidden=false
+  $('crmId').textContent=originOrder
+  $('linkedImport').onclick=()=>{$('sourcePanel').open=true;connect('crm',originOrder)}
+}
+
+let batch=null, revision=0
+function resetBatch(){
+  revision++;batch=null;$('issueBatch').hidden=true;$('batchReview').replaceChildren()
+}
+function clearArtwork(){
+  resetBatch()
+  $('sheet').value=''
+  for(const picker of $('pictures').querySelectorAll('input')){
+    picker.value=''
+    picker.nextElementSibling.removeAttribute('src')
+  }
+}
+$('clearArt').onclick=clearArtwork
+$('sheet').onchange=resetBatch
+for(const [key,name] of Object.entries({logo:'Логотип',signature:'Подпись',stamp:'Печать'})){
+  const label=make('label',name),picker=make('input'),img=make('img')
+  picker.type='file';picker.accept='image/png,image/jpeg';picker.id=key
+  picker.onchange=()=>{
+    resetBatch();img.removeAttribute('src')
+    const file=picker.files[0]
+    if(!file)return
+    if(file.size>786432){picker.value='';return notice('Максимальный размер 768 КиБ')}
+    const url=URL.createObjectURL(file)
+    img.onload=img.onerror=()=>URL.revokeObjectURL(url)
+    img.src=url
+  }
+  label.append(picker,img);$('pictures').append(label)
+}
+function encode(file){
+  return new Promise((ok,fail)=>{
+    const reader=new FileReader()
+    reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=fail;reader.readAsDataURL(file)
+  })
+}
+async function artwork(){
+  const images={}
+  for(const key of ['logo','signature','stamp']){
+    const file=$(key).files[0]
+    if(file)images[key]=await encode(file)
+  }
+  return images
+}
+$('sample').onclick=async()=>{
+  saveFile(await api('v1/sample?template='+template.id+'&rev='+template.rev,null,true),'Docs.xlsx')
+}
+$('checkSheet').onclick=async()=>{
+  resetBatch()
+  const file=$('sheet').files[0],step=revision
+  if(!file||file.size>2000000)return notice('Выберите XLSX до 2 МБ')
+  const payload={template:template.id,rev:template.rev,request:uuid(),upload:await encode(file),images:await artwork()}
+  const info=await api('v1/batch',payload)
+  if(step!==revision)return
+  batch=payload
+  const review=$('batchReview')
+  review.append(make('p','Строк проверено · '+info.count+' / 50'))
+  for(const [label,row] of [['Первая строка',info.first],['Последняя строка',info.last]]){
+    review.append(make('strong',label))
+    for(const [k,v] of Object.entries(row))review.append(make('p',(labels[k]||k)+' · '+v))
+    if(info.count===1)break
+  }
+  $('issueBatch').hidden=false
+  $('issueBatch').textContent='Выпустить и скачать ZIP · '+info.count
+}
+$('issueBatch').onclick=async()=>{
+  if(!batch)return
+  $('issueBatch').disabled=true
+  try{
+    const blob=await api('v1/batch',{...batch,confirm:true},true)
+    saveFile(blob,'Bazaltix-Docs.zip')
+    clearArtwork();$('q').value='';tab('archive');notice('Документы сохранены в архиве')
+  }finally{$('issueBatch').disabled=false}
+}
 if(token)load()
 else $('login').hidden=false
