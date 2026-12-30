@@ -1,0 +1,33 @@
+# Bazaltix Docs · Roadmap
+
+[README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
+
+Порядок работ предварительный. Дата выпуска не назначена.
+
+- [ ] **1.** Загрузить шаблон DOCX, обнаружить переменные и заполнить их вручную.
+- [ ] **2.** Добавить реквизиты организаций, справочник контрагентов и сопоставление полей.
+- [ ] **3.** Ввести нумерацию и архив. Проверить договоры, счета, акты и гарантийные талоны.
+- [ ] **4.** Сформировать документы пакетом из Excel. Вынести экспорт PDF через LibreOffice в отдельный необязательный контейнер.
+- [ ] **5.** Проверить сохранение таблиц и оформления, обработку пропусков и работу DOCX без конвертера.
+
+### Сценарий приёмки
+
+Юрист загружает договор с переменной `{{client.name}}`, выбирает контрагента, проверяет подстановки и сохраняет итоговый документ в архиве.
+
+Сначала проверить этот сценарий без дополнительных интеграций. После отключения связанного сервиса локальные данные должны оставаться доступными.
+
+## English
+
+The order is provisional. No release date has been set.
+
+- [ ] **1.** Upload a DOCX template, detect variables and fill them in manually.
+- [ ] **2.** Add company details, a contact directory and field mapping.
+- [ ] **3.** Add numbering and archiving. Test contracts, invoices, service reports and warranties.
+- [ ] **4.** Generate documents in batches from Excel. Offer PDF export through an optional LibreOffice container.
+- [ ] **5.** Verify table layouts, formatting, missing values and DOCX generation without the converter.
+
+### Acceptance scenario
+
+A lawyer uploads a contract containing `{{client.name}}`, selects a contact, reviews the substitutions and archives the completed document.
+
+Verify the standalone scenario before enabling any optional integration. After disconnecting a partner, local data must remain accessible.
