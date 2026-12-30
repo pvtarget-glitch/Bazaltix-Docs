@@ -2,11 +2,11 @@
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
-Порядок работ предварительный. Дата выпуска не назначена.
+В 0.1.0 доступен текстовый PDF. Для точного переноса вёрстки Word запланирован отдельный конвертер.
 
-- [ ] **1.** Загрузить шаблон DOCX, обнаружить переменные и заполнить их вручную.
-- [ ] **2.** Добавить реквизиты организаций, справочник контрагентов и сопоставление полей.
-- [ ] **3.** Ввести нумерацию и архив. Проверить договоры, счета, акты и гарантийные талоны.
+- [x] **1.** Загрузить шаблон DOCX, обнаружить переменные и заполнить их вручную.
+- [x] **2.** Добавить реквизиты организаций, справочник контрагентов и сопоставление полей.
+- [x] **3.** Ввести нумерацию и архив. Проверить договоры, счета, акты и гарантийные талоны.
 - [ ] **4.** Сформировать документы пакетом из Excel. Вынести экспорт PDF через LibreOffice в отдельный необязательный контейнер.
 - [ ] **5.** Проверить сохранение таблиц и оформления, обработку пропусков и работу DOCX без конвертера.
 
@@ -18,11 +18,11 @@
 
 ## English
 
-The order is provisional. No release date has been set.
+Version 0.1.0 includes text-based PDF generation. Layout-preserving conversion is planned.
 
-- [ ] **1.** Upload a DOCX template, detect variables and fill them in manually.
-- [ ] **2.** Add company details, a contact directory and field mapping.
-- [ ] **3.** Add numbering and archiving. Test contracts, invoices, service reports and warranties.
+- [x] **1.** Upload a DOCX template, detect variables and fill them in manually.
+- [x] **2.** Add company details, a contact directory and field mapping.
+- [x] **3.** Add numbering and archiving. Test contracts, invoices, service reports and warranties.
 - [ ] **4.** Generate documents in batches from Excel. Offer PDF export through an optional LibreOffice container.
 - [ ] **5.** Verify table layouts, formatting, missing values and DOCX generation without the converter.
 

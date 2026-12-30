@@ -1,0 +1,11 @@
+services:
+  docs:
+    networks:
+      default: {}
+      forms: {}
+    environment:
+      FORMS_URL: http://forms:8090
+networks:
+  forms:
+    external: true
+    name: "${FORMS_NETWORK}"

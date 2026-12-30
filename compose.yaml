@@ -1,0 +1,19 @@
+services:
+  docs:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DOCS_PORT:-8100}:8100"
+    environment:
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Run ./setup.sh first}"
+      CRM_URL: "${CRM_URL:-}"
+      FORMS_URL: "${FORMS_URL:-}"
+      TZ: "${TZ:-Europe/Moscow}"
+    volumes: ["documents:/app/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/api/health',timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+volumes:
+  documents:
