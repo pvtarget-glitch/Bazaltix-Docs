@@ -5,6 +5,8 @@ services:
     ports:
       - "127.0.0.1:${DOCS_PORT:-8100}:8100"
     environment:
+      BAZALTIX_HUB_KEY: "${BAZALTIX_HUB_KEY:-}"
+      BAZALTIX_HUB_ORIGIN: "${BAZALTIX_HUB_ORIGIN:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Run ./setup.sh first}"
       CRM_URL: "${CRM_URL:-}"
       FORMS_URL: "${FORMS_URL:-}"

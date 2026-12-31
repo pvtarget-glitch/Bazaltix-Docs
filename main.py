@@ -1,3 +1,4 @@
+import hub_login
 import asyncio
 import base64
 import hashlib
@@ -28,7 +29,7 @@ import sheets
 import connectors
 import render
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 CONVERTER = os.getenv("CONVERTER_URL", "")
 ROOT = Path(__file__).parent
 DB = ROOT / "data/docs.sqlite"
@@ -451,3 +452,14 @@ async def convert(id:int,session=Depends(admin)):
     except httpx.HTTPError:
         pass
     raise HTTPException(502,"Конвертер недоступен. Скачайте DOCX или стандартный PDF.")
+
+
+def hub_session(account,ttl):
+    if account!="admin":
+        return None
+    token=secrets.token_urlsafe(32)
+    sessions[token]=time.monotonic()+ttl
+    return token
+
+
+hub_login.install(app,"docs","docs.session",lambda:DB,hub_session)
