@@ -8,6 +8,8 @@ services:
       BAZALTIX_HUB_KEY: "${BAZALTIX_HUB_KEY:-}"
       BAZALTIX_HUB_ORIGIN: "${BAZALTIX_HUB_ORIGIN:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Run ./setup.sh first}"
+      CRM_DOCS_KEY: "${CRM_DOCS_KEY:-}"
+      CRM_DOCS_TEMPLATES: "${CRM_DOCS_TEMPLATES:-1,2,3,4}"
       CRM_URL: "${CRM_URL:-}"
       FORMS_URL: "${FORMS_URL:-}"
       TZ: "${TZ:-Europe/Moscow}"

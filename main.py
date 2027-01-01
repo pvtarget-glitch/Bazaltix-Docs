@@ -29,7 +29,7 @@ import sheets
 import connectors
 import render
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 CONVERTER = os.getenv("CONVERTER_URL", "")
 ROOT = Path(__file__).parent
 DB = ROOT / "data/docs.sqlite"
@@ -71,6 +71,9 @@ def initialize():
         CREATE TABLE IF NOT EXISTS archive(
           id INTEGER PRIMARY KEY, request TEXT UNIQUE, payload TEXT NOT NULL, number TEXT UNIQUE, title TEXT,
           customer TEXT, created TEXT, pdf BLOB NOT NULL, docx BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS crm_documents(
+          document INTEGER PRIMARY KEY REFERENCES archive(id), org TEXT NOT NULL, work_order TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS crm_lookup ON crm_documents(org,work_order,document);
         CREATE TABLE IF NOT EXISTS batches(request TEXT PRIMARY KEY, digest TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS mappings(
           template INTEGER, form TEXT, fields TEXT, PRIMARY KEY(template,form));
@@ -143,7 +146,7 @@ def logo():
 @app.get("/.well-known/bazaltix.json")
 def manifest():
     return {"id":"docs","name":"Bazaltix Docs","spec":"1.0","version":VERSION,
-            "api":["docs.templates.v1","docs.documents.v1"],"accepts":[],"publishes":[]}
+            "api":["docs.templates.v1","docs.documents.v1","docs.orders.v1"],"accepts":[],"publishes":[]}
 
 
 @app.get("/api/health")
@@ -335,9 +338,13 @@ def download(id:int,fmt:Literal["docx","pdf"],session=Depends(admin)):
         row = db.execute(f"SELECT number,{fmt} FROM archive WHERE id=?", (id,)).fetchone()
         if not row:
             raise HTTPException(404)
-        mime = "application/pdf" if fmt=="pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        return Response(row[fmt],media_type=mime,headers={
-            "Content-Disposition":f'attachment; filename="{row["number"]}.{fmt}"'})
+        return attachment(row,fmt)
+
+
+def attachment(row,fmt):
+    mime = "application/pdf" if fmt=="pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return Response(row[fmt],media_type=mime,headers={
+        "Content-Disposition":f'attachment; filename="{row["number"]}.{fmt}"'})
 
 
 @app.post("/api/connect")
@@ -463,3 +470,59 @@ def hub_session(account,ttl):
 
 
 hub_login.install(app,"docs","docs.session",lambda:DB,hub_session)
+
+
+def crm_access(authorization: str = Header("")):
+    key = os.getenv("CRM_DOCS_KEY", "")
+    if not re.fullmatch("[a-f0-9]{64}", key) or not secrets.compare_digest(
+            authorization.encode(), ("Bearer " + key).encode()):
+        raise HTTPException(403)
+    return set(os.getenv("CRM_DOCS_TEMPLATES", "1,2,3,4").split(","))
+
+
+CRM_PATH = "/api/v1/crm/{org}/{order}"
+
+
+@app.get(CRM_PATH)
+def order_documents(org: UUID, order: UUID, allowed=Depends(crm_access)):
+    with database() as db:
+        templates = [dict(id=r["id"], rev=r["rev"], title=r["title"],
+                          keys=[k for k in render.variables(r["body"]) if k not in render.AUTO])
+                     for r in db.execute("SELECT id,rev,title,body FROM templates ORDER BY id")
+                     if str(r["id"]) in allowed]
+        items = db.execute("""SELECT a.id,a.number,a.title,a.created FROM archive a
+            JOIN crm_documents c ON c.document=a.id WHERE c.org=? AND c.work_order=?
+            ORDER BY a.id DESC LIMIT 50""", (str(org),str(order)))
+        return {"templates":templates,"items":list(map(dict,items))}
+
+
+class OrderIssue(BaseModel):
+    template: int = Field(gt=0)
+    rev: int = Field(gt=0)
+    request: UUID
+    values: dict[str,str] = Field(max_length=40)
+
+
+@app.post(CRM_PATH)
+def order_issue(org: UUID, order: UUID, body: OrderIssue, allowed=Depends(crm_access)):
+    if str(body.template) not in allowed:
+        raise HTTPException(403)
+    request = uuid5(org, f"crm/{order}/{body.request}")
+    data = Issue(**{**body.model_dump(),"request":request})
+    with database(True) as db:
+        doc = publish(db,data,{})
+        db.execute("INSERT OR IGNORE INTO crm_documents VALUES(?,?,?)",
+                   (doc["id"],str(org),str(order)))
+        return {k:doc[k] for k in ("id","number","title","created")}
+
+
+@app.get(CRM_PATH+"/{document}/{fmt}")
+def order_download(org: UUID, order: UUID, document: int, fmt: Literal["pdf","docx"],
+                   allowed=Depends(crm_access)):
+    with database() as db:
+        row = db.execute(f"""SELECT a.number,a.{fmt} FROM archive a JOIN crm_documents c
+            ON c.document=a.id WHERE c.org=? AND c.work_order=? AND c.document=?""",
+            (str(org),str(order),document)).fetchone()
+        if not row:
+            raise HTTPException(404)
+        return attachment(row,fmt)

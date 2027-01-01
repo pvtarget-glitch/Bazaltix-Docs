@@ -2,6 +2,8 @@
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
+В 0.4.0 владелец CRM может выпускать и скачивать PDF и DOCX из заказа.
+
 В 0.2.0 добавлены пакетный выпуск, изображения, дополнительный PDF через LibreOffice, сохранение сопоставлений Forms и переход из CRM.
 
 - [x] **1.** Загрузить шаблон DOCX, обнаружить переменные и заполнить их вручную.
@@ -17,6 +19,8 @@
 Сначала проверить этот сценарий без дополнительных интеграций. После отключения связанного сервиса локальные данные должны оставаться доступными.
 
 ## English
+
+Version 0.4.0 adds scoped issuance and downloads from CRM orders.
 
 Version 0.2.0 adds batches, images, optional LibreOffice conversion, saved Forms mappings and links from CRM.
 
