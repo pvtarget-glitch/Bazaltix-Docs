@@ -29,7 +29,7 @@ import sheets
 import connectors
 import render
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 CONVERTER = os.getenv("CONVERTER_URL", "")
 ROOT = Path(__file__).parent
 DB = ROOT / "data/docs.sqlite"
@@ -334,11 +334,13 @@ def publish(db,body,images):
     return summary(db.execute("SELECT * FROM archive WHERE id=?",(seq,)).fetchone())
 
 @app.get("/api/v1/documents")
-def archive(q:str="",offset:int=0,session=Depends(admin)):
+def archive(q:str="",offset:int=0,session=Depends(admin),focus:int|None=None):
     with database() as db:
         rows = db.execute("SELECT id,number,title,customer,created FROM archive ORDER BY id DESC")
         matches = [dict(r) for r in rows if q.casefold() in " ".join(map(str,r)).casefold()]
-        return {"count":len(matches),"items":matches[max(offset,0):max(offset,0)+30]}
+        if focus and not q:
+            offset=next((i//30*30 for i,row in enumerate(matches) if row["id"]==focus),0)
+        return {"offset":offset,"count":len(matches),"items":matches[max(offset,0):max(offset,0)+30]}
 
 
 @app.get("/api/v1/documents/{id}/{fmt}")
@@ -488,6 +490,16 @@ def inbox_events(account):
 
 
 hub_login.install_feed(app,"docs",lambda:DB,inbox_events)
+def search_hub(account,query):
+    with database() as db:
+        db.create_function("fold",1,str.casefold)
+        rows=db.execute("""SELECT id,number,title FROM archive
+            WHERE instr(fold(number||' '||title||' '||coalesce(customer,'')||' #'||id),?)
+            ORDER BY id DESC LIMIT 10""",(query.casefold(),))
+        return [dict(kind="document",obj=str(i),title=(number+' · '+title)[:120]) for i,number,title in rows]
+
+
+hub_login.install_search(app,"docs",lambda:DB,search_hub)
 hub_login.install(app,"docs","docs.session",lambda:DB,hub_session)
 
 

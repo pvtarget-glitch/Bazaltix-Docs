@@ -209,7 +209,10 @@ function saveFile(blob,name){
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 async function archive(n){
-  const result=await api('v1/documents?offset='+n+'&q='+encodeURIComponent($('q').value))
+  const focus=location.hash.match(/^#document=(\d+)$/)?.[1]
+  const result=await api('v1/documents?offset='+n+'&q='+encodeURIComponent($('q').value)+(focus?'&focus='+focus:''))
+  if(focus)history.replaceState(null,'','/')
+  n=result.offset
   offset=n;$('count').textContent=result.count;$('records').replaceChildren()
   for(const row of result.items){
     $('records').append(entry(row.number+' · '+row.title,[row.customer,new Date(row.created).toLocaleString('ru')].filter(Boolean).join(' · '),
@@ -219,8 +222,7 @@ async function archive(n){
          try{saveFile(await api('v1/convert/'+row.id,null,true),row.number+'-office.pdf')}
          finally{b.disabled=false}
        })]:[])]))
-    if(location.hash==='#document='+row.id){
-      history.replaceState(null,'','/')
+    if(focus===String(row.id)){
       const item=$('records').lastElementChild
       item.tabIndex=-1;item.focus();item.scrollIntoView({block:'center'})
     }
