@@ -69,7 +69,11 @@ async function load(id){
   if(id)$('template').value=id
   choose()
   directory()
-  tab('make')
+  const target=location.hash.match(/^#(document|template)=(\d+)$/)
+  if(target?.[1]==='template'){
+    history.replaceState(null,'','/')
+    editTemplate(target[2]);tab('editor')
+  }else tab(target?'archive':'make')
 }
 function choose(){
   clearArtwork()
@@ -215,6 +219,11 @@ async function archive(n){
          try{saveFile(await api('v1/convert/'+row.id,null,true),row.number+'-office.pdf')}
          finally{b.disabled=false}
        })]:[])]))
+    if(location.hash==='#document='+row.id){
+      history.replaceState(null,'','/')
+      const item=$('records').lastElementChild
+      item.tabIndex=-1;item.focus();item.scrollIntoView({block:'center'})
+    }
   }
   if(!result.items.length)$('records').append(make('p','Документы не найдены'))
   $('prev').hidden=n===0;$('next').hidden=n+30>=result.count

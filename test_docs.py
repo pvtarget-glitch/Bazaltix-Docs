@@ -35,6 +35,8 @@ class Docs(unittest.TestCase):
             self.assertEqual(self.post("documents", **payload, values={}).status_code, 422)
             row = self.post("documents", **payload, values=values).raise_for_status().json()
             self.assertTrue(row["number"].endswith(f"-{i:05d}"))
+            event=main.inbox_events("admin")[0]
+            self.assertEqual((event["kind"],event["obj"]),("document",str(i)))
             self.assertEqual(self.post("documents", **payload, values=values).json(), row)
             values["client.name"] = "Борис"
             self.assertEqual(self.post("documents", **payload, values=values).status_code, 409)
@@ -61,6 +63,7 @@ class Docs(unittest.TestCase):
         self.assertEqual(cell.text, "Лев & Ко")
         self.assertTrue(cell.paragraphs[0].runs[0].bold)
         self.post("templates", title="Версия 2", prefix="AGR", id=t, rev=1, upload=upload).raise_for_status()
+        self.assertTrue(any(e["kind"]=="template" and e["obj"]==str(t) for e in main.inbox_events("admin")))
         payload["request"] = str(uuid4())
         self.assertEqual(self.post("documents", **payload).status_code,409)
         self.assertEqual(self.client.get(path).content, data)

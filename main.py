@@ -29,7 +29,7 @@ import sheets
 import connectors
 import render
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 CONVERTER = os.getenv("CONVERTER_URL", "")
 ROOT = Path(__file__).parent
 DB = ROOT / "data/docs.sqlite"
@@ -68,6 +68,8 @@ def initialize():
         CREATE TABLE IF NOT EXISTS templates(
           id INTEGER PRIMARY KEY, title TEXT NOT NULL, prefix TEXT NOT NULL, body TEXT NOT NULL,
           original BLOB, rev INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS template_activity(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, template INTEGER, at INTEGER);
         CREATE TABLE IF NOT EXISTS archive(
           id INTEGER PRIMARY KEY, request TEXT UNIQUE, payload TEXT NOT NULL, number TEXT UNIQUE, title TEXT,
           customer TEXT, created TEXT, pdf BLOB NOT NULL, docx BLOB NOT NULL);
@@ -208,6 +210,11 @@ def clean(text):
     return text.strip()
 
 
+def template_activity(db,tid):
+    db.execute("INSERT INTO template_activity(template,at) VALUES(?,unixepoch())",(tid,))
+    db.execute("DELETE FROM template_activity WHERE id<=last_insert_rowid()-30")
+
+
 @app.post("/api/v1/templates")
 def save_template(body: Template, session=Depends(admin)):
     title = clean(body.title)
@@ -234,9 +241,11 @@ def save_template(body: Template, session=Depends(admin)):
                 raw = old["original"]
             db.execute("UPDATE templates SET title=?,prefix=?,body=?,original=?,rev=rev+1 WHERE id=?",
                        (title,body.prefix,text,raw,body.id))
+            template_activity(db,body.id)
             return {"id":body.id}
         row = db.execute("INSERT INTO templates(title,prefix,body,original) VALUES(?,?,?,?)",
                          (title,body.prefix,text,raw))
+        template_activity(db,row.lastrowid)
         return {"id":row.lastrowid}
 
 
@@ -469,6 +478,16 @@ def hub_session(account,ttl):
     return token
 
 
+def inbox_events(account):
+    with database() as db:
+        rows=db.execute("""SELECT id,at,'template' AS kind,template FROM template_activity
+            UNION ALL SELECT id,cast(strftime('%s',created) AS INTEGER),'document',id
+            FROM (SELECT id,created FROM archive ORDER BY id DESC LIMIT 30)
+            ORDER BY at DESC,id DESC LIMIT 30""")
+        return [dict(id=i,at=at,kind=k,obj=str(obj)) for i,at,k,obj in rows if at]
+
+
+hub_login.install_feed(app,"docs",lambda:DB,inbox_events)
 hub_login.install(app,"docs","docs.session",lambda:DB,hub_session)
 
 

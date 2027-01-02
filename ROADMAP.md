@@ -1,5 +1,7 @@
 # Bazaltix Docs · Roadmap
 
+0.5.0 · Личная лента Hub. В ленте видны выпущенные документы и сохранения шаблонов. Нажмите «Открыть» для перехода к записи в архиве или к редактору шаблона. Изменения шаблонов учитываются с момента обновления. Файлы, реквизиты и имена клиентов остаются в Docs.
+
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
 В 0.4.0 владелец CRM может выпускать и скачивать PDF и DOCX из заказа.
