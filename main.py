@@ -29,7 +29,7 @@ import sheets
 import connectors
 import render
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 CONVERTER = os.getenv("CONVERTER_URL", "")
 ROOT = Path(__file__).parent
 DB = ROOT / "data/docs.sqlite"
@@ -499,7 +499,17 @@ def search_hub(account,query):
         return [dict(kind="document",obj=str(i),title=(number+' · '+title)[:120]) for i,number,title in rows]
 
 
-hub_login.install_search(app,"docs",lambda:DB,search_hub)
+def client_links(account,orders,org):
+    marks=",".join("?" for _ in orders)
+    with database() as db:
+        rows=db.execute(f"""SELECT c.work_order,a.id,a.number,a.title
+            FROM crm_documents c JOIN archive a ON a.id=c.document
+            WHERE c.work_order IN ({marks}) AND c.org=? ORDER BY a.id DESC LIMIT 21""",(*orders,org))
+        return [dict(order=oid,kind="document",obj=str(i),title=(number+' · '+title)[:120])
+                for oid,i,number,title in rows]
+
+
+hub_login.install_search(app,"docs",lambda:DB,search_hub,client_links)
 hub_login.install(app,"docs","docs.session",lambda:DB,hub_session)
 
 
